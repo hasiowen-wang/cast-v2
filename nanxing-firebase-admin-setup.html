@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>南興國小｜Firebase 管理員初始化工具</title>
+<style>
+:root{color-scheme:light;--navy:#12304a;--ink:#163249;--muted:#5b7284;--line:#d6e3e9;--bg:#eef5f7;--primary:#087d72;--warn:#9a4f14}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:"Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;color:var(--ink);line-height:1.65}
+header{background:var(--navy);color:#fff;padding:30px 24px}header>div,main{max-width:950px;margin:auto}header p{color:#c6dce3;margin:4px 0 0}h1{font-size:clamp(24px,4vw,36px);margin:0;line-height:1.25}main{padding:24px 16px 48px;display:grid;gap:18px}section{background:white;border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 8px 22px #21415c0b}h2{margin:0 0 12px;font-size:22px;line-height:1.35}.label{display:block;font-weight:700;margin:12px 0 7px}.hint{color:var(--muted);font-size:14px;margin:8px 0}.alert{background:#fffaeb;color:var(--warn);padding:12px 15px;border:1px solid #f5d7aa;border-radius:10px;font-size:14px;overflow-wrap:anywhere}
+textarea,input{width:100%;border:1px solid #b9cbd4;border-radius:10px;background:#f8fafb;padding:12px;font:14px ui-monospace,Consolas,monospace;color:var(--ink)}textarea{min-height:162px;resize:vertical;line-height:1.5}button{border:0;border-radius:10px;padding:11px 17px;font:inherit;font-weight:700;cursor:pointer;background:var(--primary);color:white;min-height:45px}button.secondary{border:1px solid #b5ccd3;background:#fff;color:var(--ink)}button:disabled{cursor:not-allowed;opacity:.45}button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #53b7ab;outline-offset:2px}.actions{display:flex;gap:9px;flex-wrap:wrap;margin:12px 0}.actions button{flex:0 1 auto}code{font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere;background:#eef3f6;padding:2px 5px;border-radius:3px}
+.status{border-radius:10px;padding:12px 15px;background:#eaf1f5;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}.status.ok{background:#e5f6ee;color:#0e684c}.status.error{background:#ffeceb;color:#a3292a}.status.wait{background:#fff5df;color:#87510d}a{color:#086a66}.fields{display:grid;grid-template-columns:minmax(110px,1fr) minmax(0,3fr);gap:6px 16px;align-items:center}dt{font-weight:700}dd{margin:0;overflow-wrap:anywhere}.data{background:#f4f9fa;border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.sub{border:1px solid var(--line);border-radius:12px;padding:15px;min-width:0}.sub h3{margin:0 0 8px;font-size:17px}ol{padding-left:1.4em}li{margin:6px 0}[hidden]{display:none!important}footer{font-size:13px;color:var(--muted);text-align:center;margin-top:6px}@media(max-width:640px){section{padding:16px}.grid{grid-template-columns:1fr}.actions button{flex:1 1 auto}header{padding:22px 18px}.fields{grid-template-columns:1fr;gap:2px}.fields dd{margin-bottom:9px}}
+</style>
+</head>
+<body>
+<header><div><h1>南興國小｜Firebase 管理員初始化工具</h1><p>首次 Google 登入 → 取得管理員 UID → 安全建立資料庫節點</p></div></header>
+<main>
+<section>
+<h2>1. 連接新的投影系統專案</h2>
+<div class="alert" id="originNotice">請透過 HTTPS 網址開啟本工具，不要直接雙擊本機 HTML 檔案進行 Google 登入。</div>
+<p class="hint">在 <a href="https://console.firebase.google.com/" target="_blank" rel="noopener">Firebase Console</a> 選擇投影系統專案 → Project settings（專案設定） → General（一般） → Your apps（您的應用程式） → Web App → SDK setup and configuration（SDK 設定） → Config，複製完整的 <code>firebaseConfig</code> 物件或設定程式碼。</p>
+<label class="label" for="configText">Firebase Web App 設定</label>
+<textarea id="configText" spellcheck="false" autocapitalize="off" placeholder='const firebaseConfig = {
+  apiKey: "…",
+  authDomain: "你的專案.firebaseapp.com",
+  projectId: "…",
+  appId: "…"
+};'></textarea>
+<p class="hint">本工具只解析 Web SDK 公開設定，不執行貼上的程式碼。請勿貼上服務帳戶私密金鑰、Google 密碼或其他管理憑證。若使用同專案 Firebase Hosting，可使用自動載入（必須是該專案的預設網域）。</p>
+<div class="actions"><button id="connect">連接 Firebase 專案</button><button id="auto" class="secondary">自動讀取 Hosting 設定</button></div>
+<div id="connectionStatus" class="status" role="status" aria-live="polite">尚未連接。請先貼上 Web App 設定。</div>
+</section>
+<section>
+<h2>2. 使用管理員 Google 帳號登入</h2>
+<p>請先在同一 Firebase 專案啟用 Authentication → Sign-in method → Google。登入會由 Google 的正式視窗處理；本頁不要求輸入 Google 密碼，也不會自行授予管理員權限。</p>
+<div class="actions"><button id="signIn" disabled>使用 Google 帳號登入</button><button id="signOut" class="secondary" disabled>登出</button></div>
+<div id="authStatus" class="status" role="status" aria-live="polite">等待 Firebase 專案連接。</div>
+<div id="identity" class="data" hidden>
+<dl class="fields"><dt>專案 ID</dt><dd id="project"></dd><dt>登入姓名</dt><dd id="name"></dd><dt>電子郵件</dt><dd id="email"></dd><dt>完整 UID</dt><dd><code id="uid"></code></dd></dl>
+<div class="actions"><button id="copyUid">複製完整 UID</button></div>
+<p class="hint">此時 Authentication → Users 應該出現該 Google 帳號。請核對專案和電子郵件是否正確，再建立管理員白名單。</p>
+</div>
+</section>
+<section>
+<h2>3. 建立 admins 與 teachers</h2>
+<p>登入成功後，工具會根據 UID 產生對應的節點設定。請在你有管理權限的 Firebase Console 手動建立資料，工具不會直接寫入 Realtime Database。</p>
+<div id="nodeData" hidden>
+<div class="grid">
+<div class="sub"><h3>管理員節點</h3><p class="hint">資料庫路徑</p><code id="adminPath"></code><label class="label" for="adminJSON">節點內容</label><textarea id="adminJSON" readonly></textarea><div class="actions"><button id="copyAdmin">複製管理員內容</button><button id="downloadAdmin" class="secondary">下載 JSON</button></div></div>
+<div class="sub"><h3>教師節點</h3><p class="hint">資料庫路徑</p><code id="teacherPath"></code><label class="label" for="teacherJSON">節點內容</label><textarea id="teacherJSON" readonly></textarea><div class="actions"><button id="copyTeacher">複製教師內容</button><button id="downloadTeacher" class="secondary">下載 JSON</button></div></div>
+</div>
+<ol>
+<li>在 Firebase Console 的新專案中，開啟 Realtime Database → Data。</li>
+<li>在根節點加入 <code>admins</code>，在其下加入上方完整 UID，再加入顯示名稱及布林值 <code>enabled: true</code>。</li>
+<li>如管理員同時需要教師投影權限，在 <code>teachers</code> 下加入同一 UID 及教師節點內容。</li>
+<li>已有節點時，可先選取對應 UID 節點後匯入下載的 JSON。不要將單一節點內容匯入根節點。</li>
+</ol>
+<div class="alert">注意：下載的兩份 JSON 分別是單一 UID 節點的內容，不是資料庫根節點的資料。匯入根節點可能覆蓋已建立的班級及其他資料。請保留原本的 Rules 鎖定設定。</div>
+</div>
+<div id="empty" class="hint">請先完成第 2 步的 Google 登入。</div>
+<div id="actionFeedback" class="status" role="status" aria-live="polite" hidden></div>
+</section>
+<section>
+<h2>登入問題排除</h2>
+<ul>
+<li><b>auth/unauthorized-domain：</b>請到 Authentication → Settings → Authorized domains，新增目前網頁的網域名稱（不含 https:// 或路徑）。</li>
+<li><b>auth/operation-not-allowed：</b>請確認 Google 登入供應商已啟用。</li>
+<li><b>auth/popup-blocked：</b>請使用 Chrome 或 Edge 開啟 HTTPS 網址，允許此頁的登入彈出視窗。</li>
+<li><b>使用學校帳號無法登入：</b>可能受校方 Google Workspace 政策限制，請由該網域管理者確認是否允許應用程式，不要改用其他帳號冒充。</li>
+</ul>
+</section>
+<footer>彰化縣南興國民小學 · 管理員初始化工具（僅登入與資料準備）</footer>
+</main>
+<script type="module">
+const VERSION = '13.5.1';
+const $ = id => document.getElementById(id);
+const fields = ['apiKey','authDomain','projectId','appId','databaseURL','storageBucket','messagingSenderId','measurementId'];
+let app, auth, authSdk, currentUser = null, data = null;
+function setStatus(id, text, kind='') {
+  $(id).textContent=text; $(id).className='status'+(kind?' '+kind:'');
+}
+function parseConfig(text){
+  const result={};
+  // Accept standard JSON or standard Firebase JS literal fields, without eval.
+  for(const field of fields){
+    const pattern = new RegExp('(?:^|[,{\\s])(?:"'+field+'"|\''+field+'\'|'+field+')\\s*:\\s*(["\'])(.*?)\\1','s');
+    const match=String(text).match(pattern);
+    if(match) result[field]=match[2].trim();
+  }
+  return verifyConfig(result);
+}
+function verifyConfig(candidate){
+  const out={}; for(const field of fields){if(typeof candidate?.[field]==='string'&&candidate[field].trim())out[field]=candidate[field].trim();}
+  for(const field of ['apiKey','authDomain','projectId','appId']){
+    if(!out[field]||/[<>…]/.test(out[field])||out[field]==='...'||out[field].includes('你的'))throw Error('缺少或尚未填寫 '+field+'，請複製真實的 Firebase Web App 設定。');
+  }
+  if(!/^[a-z0-9-]+\.firebaseapp\.com$/i.test(out.authDomain))throw Error('請使用 Web App 設定中原本的 *.firebaseapp.com authDomain。');
+  if(!/^[a-z0-9][a-z0-9-]+$/i.test(out.projectId))throw Error('projectId 格式不正確。');
+  return out;
+}
+function identity(user){
+  currentUser=user; const visible=!!user;
+  $('identity').hidden=!visible;$('nodeData').hidden=!visible;$('empty').hidden=visible;
+  $('signIn').disabled=!auth||visible;$('signOut').disabled=!visible;
+  $('actionFeedback').hidden=true;
+  if(!visible){data=null;for(const id of ['name','email','uid','project','adminPath','teacherPath','adminJSON','teacherJSON']){if($(id).tagName==='TEXTAREA')$(id).value='';else $(id).textContent='';}if(auth)setStatus('authStatus','尚未登入，可以使用 Google 帳號登入。');return;}
+  const name=user.displayName||'系統管理員', email=user.email||'';
+  $('project').textContent=app.options.projectId;$('name').textContent=name;$('email').textContent=email;$('uid').textContent=user.uid;
+  $('adminPath').textContent='admins/'+user.uid;$('teacherPath').textContent='teachers/'+user.uid;
+  data={admin:{displayName:name,enabled:true},teacher:{displayName:name,email,enabled:true}};
+  $('adminJSON').value=JSON.stringify(data.admin,null,2);$('teacherJSON').value=JSON.stringify(data.teacher,null,2);
+  setStatus('authStatus','登入成功！請核對 Google 帳號及專案，再複製 UID。','ok');
+}
+async function connect(config){
+  if(location.protocol==='file:')throw Error('目前是本機 file:// 網址，請先以 Firebase Hosting 或已授權的 GitHub Pages 部署，再開啟 HTTPS 網址。');
+  $('connect').disabled=true;$('auto').disabled=true;$('signIn').disabled=true;
+  setStatus('connectionStatus','載入 Firebase SDK 並初始化專案…','wait');
+  try{
+    const appSdk=await import('https://www.gstatic.com/firebasejs/'+VERSION+'/firebase-app.js');
+    authSdk=await import('https://www.gstatic.com/firebasejs/'+VERSION+'/firebase-auth.js');
+    app=appSdk.initializeApp(config);
+    auth=authSdk.getAuth(app);
+    await authSdk.setPersistence(auth,authSdk.inMemoryPersistence);
+    authSdk.onAuthStateChanged(auth,identity,err=>setStatus('authStatus',err.message,'error'));
+    $('configText').readOnly=true;
+    setStatus('connectionStatus','已初始化專案：'+config.projectId+'\n請確認這是新建立的投影系統專案，再執行 Google 登入。','ok');
+    setStatus('authStatus','可以開始 Google 登入。');$('signIn').disabled=false;
+  }catch(error){
+    if(app){try{const appSdk=await import('https://www.gstatic.com/firebasejs/'+VERSION+'/firebase-app.js');await appSdk.deleteApp(app);}catch{}}
+    app=null;auth=null;identity(null);$('connect').disabled=false;$('auto').disabled=false;throw error;
+  }
+}
+function errorMessage(error){
+  const msg={
+    'auth/unauthorized-domain':'目前網域未授權。請新增 '+location.hostname+' 到 Firebase Authentication → Settings → Authorized domains。',
+    'auth/operation-not-allowed':'尚未啟用 Google 登入方式，請至 Authentication → Sign-in method 設定。',
+    'auth/popup-blocked':'瀏覽器封鎖了登入彈出視窗，請允許此網站的 Google 登入視窗。',
+    'auth/popup-closed-by-user':'登入視窗已關閉。若要建立使用者，請重新按登入。',
+    'auth/network-request-failed':'網路連線失敗，請確認可以存取 Google 與 Firebase。',
+    'auth/invalid-api-key':'Firebase API Key 無效，請核對新專案的 Web App 設定。'
+  };
+  return (msg[error.code]||error.message||String(error))+(error.code?'\n錯誤代碼：'+error.code:'');
+}
+$('connect').addEventListener('click',async()=>{if(app)return;try{await connect(parseConfig($('configText').value));}catch(e){setStatus('connectionStatus',errorMessage(e),'error');}});
+$('auto').addEventListener('click',async()=>{if(app)return;try{
+  if(location.protocol!=='https:'||!/(\.web\.app|\.firebaseapp\.com)$/i.test(location.hostname))throw Error('自動載入僅支援 Firebase Hosting 預設 HTTPS 網域。請直接貼上 Web App 設定。');
+  $('auto').disabled=true;$('connect').disabled=true;
+  setStatus('connectionStatus','正在讀取此 Hosting 網站的設定…','wait');
+  const response=await fetch('/__/firebase/init.json',{cache:'no-store'});if(!response.ok)throw Error('無法讀取 Hosting 設定，請手動貼上 Web App 設定。');
+  const config=verifyConfig(await response.json());$('configText').value=JSON.stringify(config,null,2);await connect(config);
+}catch(e){$('auto').disabled=false;$('connect').disabled=false;setStatus('connectionStatus',errorMessage(e),'error');}});
+$('signIn').addEventListener('click',async()=>{if(!auth||currentUser)return;$('signIn').disabled=true;setStatus('authStatus','正在開啟 Google 登入視窗…','wait');try{
+  const provider=new authSdk.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
+  const result=await authSdk.signInWithPopup(auth,provider);identity(result.user);
+}catch(e){setStatus('authStatus',errorMessage(e),'error');$('signIn').disabled=false;}});
+$('signOut').addEventListener('click',async()=>{if(!auth)return;try{await authSdk.signOut(auth);identity(null);setStatus('authStatus','已登出本工具。Firebase Authentication 的使用者仍會保留。','ok');}catch(e){setStatus('authStatus',errorMessage(e),'error');}});
+async function copy(value){if(!value)return;try{await navigator.clipboard.writeText(value);$('actionFeedback').hidden=false;setStatus('actionFeedback','已複製到剪貼簿。','ok');}catch(e){$('actionFeedback').hidden=false;setStatus('actionFeedback','無法使用剪貼簿，請手動選取畫面上的文字並複製。','error');}}
+function download(role){if(!data)return;const blob=new Blob([JSON.stringify(data[role],null,2)+'\n'],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=role==='admin'?'admin-node.json':'teacher-node.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+$('copyUid').onclick=()=>copy(currentUser?.uid);
+$('copyAdmin').onclick=()=>copy($('adminJSON').value);
+$('copyTeacher').onclick=()=>copy($('teacherJSON').value);
+$('downloadAdmin').onclick=()=>download('admin');$('downloadTeacher').onclick=()=>download('teacher');
+if(location.protocol==='https:')$('originNotice').textContent='目前 HTTPS 網域：'+location.hostname+'。若使用 GitHub Pages，務必先將該網域加入 Firebase Authentication 的 Authorized domains。';
+else if(location.protocol==='file:')$('originNotice').textContent='目前是本機檔案預覽。Google 登入不能直接從 file:// 執行，請先部署至 HTTPS 網頁。';
+</script>
+</body></html>
