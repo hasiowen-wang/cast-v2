@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>南興國小 V2｜管理員權限診斷</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eff4f3;color:#17333f;font:16px/1.6 system-ui,"Noto Sans TC",sans-serif}header{padding:18px 5%;background:#112e3a;color:white;font-weight:700}main{max-width:940px;margin:34px auto;padding:0 20px}h1{font-size:clamp(27px,4vw,36px);line-height:1.2;margin:0 0 10px}h2{font-size:20px;margin:0 0 14px}p{color:#49636b}a{color:#087a6b}.card{margin:18px 0;padding:22px;background:white;border:1px solid #cbdcde;border-radius:16px;box-shadow:0 8px 28px #142f3908}.actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center}button{padding:11px 16px;color:white;background:#087c6d;border:none;border-radius:9px;font:700 15px system-ui;cursor:pointer}button.secondary{color:#17695d;background:#e3f1ef}button:disabled{opacity:.45;cursor:not-allowed}.state{padding:13px 16px;border-radius:10px;background:#e1efed;color:#175c51;font-weight:600;overflow-wrap:anywhere}.warn{background:#fff1d4;color:#825112}.error{background:#fee9e5;color:#9b2828}.ok{background:#dff4e7;color:#176943}dl{margin:0}dt{color:#55707c;font-size:13px;margin-top:12px}dd{margin:2px 0 10px;font-weight:600;overflow-wrap:anywhere}input{font:inherit;width:100%;padding:10px 12px;color:#183642;background:#f6faf9;border:1px solid #b8ccce;border-radius:8px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f1f6f5;border-radius:9px;padding:14px;font:14px/1.7 ui-monospace,monospace}small{color:#61757e} [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>南興國小 · 數位教學投影站 V2</header>
+<main>
+<h1>管理員權限診斷</h1>
+<p>只讀取目前登入帳號的身分資訊及自己在 admins 下的管理員設定，不會建立或修改資料庫資料。</p>
+<div id="state" class="state" role="status" aria-live="polite">正在載入 Firebase 設定…</div>
+<section class="card">
+<h2>1. Google 登入</h2>
+<div class="actions"><button id="login" disabled>使用 Google 帳號登入</button><button id="logout" class="secondary" hidden>登出</button><button id="recheck" class="secondary" hidden>重新檢查</button></div>
+<p id="email" hidden></p>
+</section>
+<section class="card" id="detail" hidden>
+<h2>2. 身分及資料庫檢查結果</h2>
+<dl>
+<dt>Firebase 專案 ID</dt><dd id="project">—</dd>
+<dt>Realtime Database</dt><dd id="dburl">—</dd>
+<dt>真實登入 UID（必須放在「鍵」）</dt>
+<dd><input id="uid" readonly aria-label="登入 UID"></dd>
+<button id="copy" class="secondary">複製登入 UID</button>
+<dt>Google 電子郵件已驗證</dt><dd id="verified">—</dd>
+<dt>登入方式</dt><dd id="provider">—</dd>
+<dt>實際讀取節點</dt><dd id="path">—</dd>
+<dt>enabled 目前值</dt><dd id="enabled">—</dd>
+<dt>enabled 類型</dt><dd id="datatype">—</dd>
+</dl>
+<h2>3. 診斷與修正建議</h2>
+<div class="state" id="result" role="status" aria-live="polite">等待檢查。</div>
+<pre id="structure"></pre>
+<small>請在 Console → Realtime Database → Data 修改既有節點，布林值 true 不可以有引號。</small>
+</section>
+<section class="card"><h2>其他入口</h2><a href="admin.html">返回正式管理後台</a><p>請把此網頁上傳到與原本 admin.html、common.js、firebase-config.js 相同的位置，再透過 GitHub Pages 的 HTTPS 網址開啟。</p></section>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id);
+const say=(id,text,kind='')=>{$(id).textContent=text;$(id).className='state'+(kind?' '+kind:'');};
+let ctx,read,ref,unsubscribe,seq=0;
+const describe=e=>[e?.code,e?.message].filter(Boolean).join('：')||String(e);
+function reset(){
+  seq++;
+  $('email').hidden=true;$('detail').hidden=true;$('copy').textContent='複製登入 UID';
+  $('login').hidden=false;$('logout').hidden=true;$('recheck').hidden=true;
+}
+async function inspect(u){
+  const current=++seq;
+  $('detail').hidden=false;$('email').hidden=false;
+  $('email').textContent='登入帳號：'+(u.email||u.displayName||'未提供');
+  $('login').hidden=true;$('logout').hidden=false;$('recheck').hidden=false;
+  $('project').textContent=ctx.project;
+  $('dburl').textContent=ctx.app.options.databaseURL||'未設定';
+  $('uid').value=u.uid;
+  $('verified').textContent=u.emailVerified?'是':'否';
+  $('provider').textContent='檢查中…';
+  $('path').textContent='admins/'+u.uid+'/enabled';
+  $('enabled').textContent='讀取中…';$('datatype').textContent='讀取中…';
+  $('structure').textContent='admins\n  '+u.uid+'\n    enabled: true';
+  say('state','已登入，正在檢查自己的 Firebase 權限…');
+  say('result','正在讀取…');
+  try{
+    const info=await u.getIdTokenResult();
+    if(current!==seq)return;
+    $('provider').textContent=info.signInProvider||'未知';
+  }catch(e){if(current===seq)$('provider').textContent='無法檢查：'+describe(e);}
+  try{
+    const snap=await read(ref(ctx.db,'admins/'+u.uid));
+    if(current!==seq)return;
+    const val=snap.child('enabled').val();
+    const type=val===null?'不存在':typeof val==='boolean'?'Boolean（布林值）':typeof val==='string'?'String（字串）':typeof val==='number'?'Number（數值）':'其他型態';
+    $('enabled').textContent=val===null?'未建立':typeof val==='object'?'非布林值':JSON.stringify(val).slice(0,160);
+    $('datatype').textContent=type;
+    let result;
+    if(!u.emailVerified)result='目前 Google 電子郵件未驗證。請使用已驗證的 Google 帳號，不要放寬資料庫規則。';
+    else if(!snap.exists())result='找不到這個 UID 的 admins 節點。請在資料庫根節點的 admins 下新增「'+u.uid+'」作為鍵，再往下一層設定 enabled 為 Boolean true。';
+    else if(val===null)result='找到了 UID，但沒有 enabled 欄位。請新增 enabled，選擇 Boolean，設定為 true。';
+    else if(val!==true)result='enabled 不是布林值 true。請修正資料類型及值。';
+    else if($('provider').textContent!=='google.com')result='enabled 已是布林 true，但登入方式不是 google.com 或無法確認。請登出後用本頁 Google 登入。';
+    else result='目前設定符合 V2 管理員身分與 enabled 條件。請返回正式管理後台重新檢查；若仍無法進入，確認 V2 規則已完整發布。';
+    const ok=u.emailVerified&&val===true&&$('provider').textContent==='google.com';
+    say('result',result,ok?'ok':'warn');say('state',ok?'管理員權限欄位檢查通過。':'已登入，但設定仍有待修正。',ok?'ok':'warn');
+  }catch(e){
+    if(current!==seq)return;
+    $('enabled').textContent='無法讀取';$('datatype').textContent='無法確認';
+    say('result','無法讀取自己的 admins 節點：'+describe(e)+'。請確認此頁顯示的 Firebase 專案、資料庫網址及已發布的 V2 安全規則。不要開放整個資料庫。','error');
+    say('state','已登入，但資料庫權限檢查失敗。','error');
+  }
+}
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('uid').value);$('copy').textContent='已複製 UID';}
+  catch{$('uid').focus();$('uid').select();$('copy').textContent='請按 Ctrl+C 複製';}
+};
+try{
+  if(location.protocol==='file:')throw Error('此診斷網頁要放在 GitHub Pages，不能直接從電腦開啟。請先把 admin-check.html 上傳到 cast-v2 Repository。');
+  let mod;try{mod=await import('./common.js')}catch(e){try{mod=await import('./js/common.js')}catch{throw e}}
+  const firebase=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-database.js');
+  read=firebase.get;ref=firebase.ref;
+  ctx=await mod.init('staff');
+  $('login').disabled=false;say('state','Firebase 設定已載入，請使用原本的 Google 帳號登入。');
+  $('login').onclick=async()=>{try{$('login').disabled=true;await ctx.login()}catch(e){say('state','登入失敗：'+describe(e),'error')}finally{$('login').disabled=false}};
+  $('logout').onclick=async()=>{try{await ctx.logout()}catch(e){say('state','登出失敗：'+describe(e),'error')}};
+  $('recheck').onclick=()=>{if(ctx.auth.currentUser)inspect(ctx.auth.currentUser)};
+  unsubscribe=mod.onAuthStateChanged(ctx.auth,u=>{if(u)inspect(u);else{reset();say('state','請使用您的 Google 帳號登入。')}});
+}catch(e){say('state','無法初始化：'+describe(e),'error')}
+</script>
+</body>
+</html>
