@@ -1,0 +1,5 @@
+qrcode-generator 1.4.4 — Copyright (c) 2009 Kazuhiko Arase.
+The bundled qrcode.js preserves its original MIT license notice.
+Source package: https://www.npmjs.com/package/qrcode-generator
+MIT License: https://opensource.org/licenses/MIT
+QR Code is a registered trademark of DENSO WAVE INCORPORATED.
