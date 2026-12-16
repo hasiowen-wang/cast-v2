@@ -1,4 +1,10 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>管理後台｜南興國小智慧投影站</title><link rel="stylesheet" href="style.css"><script type="module" src="js/admin.js"></script></head><body>
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>管理後台｜南興國小智慧投影站</title><link rel="stylesheet" href="style.css"><script type="module">
+import("./admin.js").catch(error=>{
+ const target=document.getElementById("pageStatus");
+ if(target){target.textContent="程式載入失敗："+(error?.message||String(error))+"。請確認所有 JS 檔案均放在同一層，並檢查 Firebase 設定及網路。";target.className="status error";}
+ console.error("Nanxing V2 module loading failed",error);
+});
+</script></head><body>
 <header><div class="shell"><a class="brand" href="index.html"><span class="brandmark">◫</span><span>南興國小 · 智慧投影站</span></a><nav><a href="teacher.html">教師端</a><a href="student.html">學生端</a><a href="admin.html" aria-current="page">管理後台</a><a href="guide.html">使用說明</a></nav></div></header>
 <main class="shell"><div class="intro"><h1>資訊組長管理後台</h1><p>維護教師權限、班級及投影房間，不提供遠端擷取學生螢幕的功能。</p></div><div id="pageStatus" class="status" role="status" aria-live="polite">正在載入 Firebase 設定。</div>
 <section class="card"><div class="row between"><h2>管理員身分驗證</h2><button id="loginBtn" disabled>Google 帳號登入</button></div><div id="identity" class="identity" hidden><span id="userText"></span><button class="secondary" id="logoutBtn">登出</button></div></section>

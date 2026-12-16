@@ -1,4 +1,10 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>教師接收端｜南興國小智慧投影站</title><link rel="stylesheet" href="style.css"><script defer src="vendor/qrcode.js"></script><script type="module" src="js/teacher.js"></script></head><body>
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>教師接收端｜南興國小智慧投影站</title><link rel="stylesheet" href="style.css"><script defer src="qrcode.js"></script><script type="module">
+import("./teacher.js").catch(error=>{
+ const target=document.getElementById("pageStatus");
+ if(target){target.textContent="程式載入失敗："+(error?.message||String(error))+"。請確認所有 JS 檔案均放在同一層，並檢查 Firebase 設定及網路。";target.className="status error";}
+ console.error("Nanxing V2 module loading failed",error);
+});
+</script></head><body>
 <header><div class="shell"><a class="brand" href="index.html"><span class="brandmark">◫</span><span>南興國小 · 智慧投影站</span></a><nav><a href="teacher.html" aria-current="page">教師端</a><a href="student.html">學生端</a><a href="admin.html">管理後台</a><a href="guide.html">使用說明</a></nav></div></header>
 <main class="shell"><div class="intro"><h1>教師投影控制台</h1><p>管理投影申請，一次接收一台學生裝置的畫面。</p></div>
 <div id="pageStatus" class="status" role="status" aria-live="polite">正在載入 Firebase 設定，若一直停留於此，請確認網路可存取 Firebase CDN。</div>

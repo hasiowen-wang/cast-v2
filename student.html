@@ -1,4 +1,10 @@
-<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>學生投放端｜南興國小智慧投影站</title><link rel="stylesheet" href="style.css"><script type="module" src="js/student.js"></script></head><body>
+<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>學生投放端｜南興國小智慧投影站</title><link rel="stylesheet" href="style.css"><script type="module">
+import("./student.js").catch(error=>{
+ const target=document.getElementById("studentStatus");
+ if(target){target.textContent="程式載入失敗："+(error?.message||String(error))+"。請確認所有 JS 檔案均放在同一層，並檢查 Firebase 設定及網路。";target.className="status error";}
+ console.error("Nanxing V2 module loading failed",error);
+});
+</script></head><body>
 <header><div class="shell"><a class="brand" href="index.html"><span class="brandmark">◫</span><span>南興國小 · 智慧投影站</span></a><nav><a href="guide.html">使用說明</a></nav></div></header>
 <main class="shell student-wrap"><div class="intro"><h1>分享我的學習成果</h1><p>只有在您同意螢幕分享，而且教師已核准之後，畫面才會傳送。</p></div><section class="card student-card"><div class="progressbar"><span id="p1" class="current">輸入代碼</span><span id="p2">等待教師</span><span id="p3">分享畫面</span></div><div id="studentStatus" class="status" style="margin-top:16px" role="status" aria-live="polite">正在載入 Firebase 設定…</div>
 <form id="joinForm"><div class="field"><label for="code">教師畫面上的六位數代碼</label><input class="code" id="code" inputmode="numeric" autocomplete="off" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required></div><div class="field"><label for="seat">座號（1–99）</label><input id="seat" inputmode="numeric" maxlength="2" pattern="[0-9]{1,2}" placeholder="例如：05" required></div><button id="joinBtn" class="primary" type="submit" disabled>申請投影</button></form>
