@@ -5,11 +5,13 @@ let ctx,user,roomId=null,meta=null,requests={},peer=null,peerSession=null,unsubs
 const stateLabel={waiting:'等待投放',live:'投放核准',closed:'房間已關閉'};
 const storageKey=()=>ctx&&user?'cast-room:'+ctx.project+':'+user.uid:'';
 function closePeer(){
+  const hadPeer=!!peer||!!peerSession;
   if(peer){peer.close();peer=null;}peerSession=null;
   $('remoteVideo').srcObject=null;show('remoteVideo',false);show('placeholder',true);show('playBtn',false);$('placeholder').textContent='等待學生申請投影';
+  resetIncomingFrame();if(hadPeer&&presentationActive())leavePresentation();
 }
 function detachRoom(){
-  unsubs.splice(0).forEach(fn=>fn());closePeer();roomId=null;meta=null;requests={};renderedCode='';ending=false;recovering=false;$('stopBtn').disabled=true;show('roomView',false);show('createCard',!!user);
+  unsubs.splice(0).forEach(fn=>fn());closePeer();if(presentationActive())leavePresentation();roomId=null;meta=null;requests={};renderedCode='';ending=false;recovering=false;$('stopBtn').disabled=true;show('roomView',false);show('createCard',!!user);
 }
 function renderClasses(){
   const select=$('classSelect'),prior=select.value;select.replaceChildren();
@@ -68,7 +70,7 @@ async function startReceiver(sid){
   if(!window.RTCPeerConnection){status('pageStatus','本瀏覽器不支援 WebRTC，請使用 Chrome 或 Edge。','error');return;}
   const currentRoom=roomId;
   peer=new CastPeer({db:ctx.db,roomId:currentRoom,sessionId:sid,side:'host',
-    onStream:stream=>{if(peerSession!==sid)return;const v=$('remoteVideo');v.srcObject=stream;show('remoteVideo',true);show('placeholder',false);v.play().catch(()=>show('playBtn',true));},
+    onStream:stream=>{if(peerSession!==sid)return;const v=$('remoteVideo');v.srcObject=stream;show('remoteVideo',true);show('placeholder',false);scheduleVideoLayout();v.play().catch(()=>show('playBtn',true));},
     onState:s=>{if(peerSession===sid)$('displayStatus').textContent=({connected:'連線成功',connecting:'正在連線',disconnected:'連線中斷，等待恢復',failed:'連線失敗',new:'等待學生'})[s]||s;},
     onError:e=>{if(peerSession===sid)stopProjection('連線中止：'+friendly(e));}});
   try{await peer.start();}catch(e){if(peerSession===sid)stopProjection('建立接收連線失敗：'+friendly(e));}
@@ -104,8 +106,151 @@ $('closeBtn').onclick=async()=>{
   if(!roomId||!confirm('確定關閉此投影房間？所有等候與投影會結束。'))return;
   const rid=roomId;setBusy($('closeBtn'),true);closePeer();try{await ctx.api('closeRoom',{roomId:rid});if(roomId===rid)detachRoom();status('pageStatus','房間已關閉。','ok');}catch(e){status('pageStatus',friendly(e),'error');}finally{setBusy($('closeBtn'),false);}
 };
-$('fullscreenBtn').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if($('display').requestFullscreen)await $('display').requestFullscreen();else status('pageStatus','本瀏覽器不支援網頁全螢幕。','warn');}catch(e){status('pageStatus',friendly(e),'warn');}};
-$('rotateBtn').onclick=()=>{rotation=(rotation+90)%360;const d=$('display'),v=$('remoteVideo');v.style.setProperty('--rotation',rotation+'deg');const rect=d.getBoundingClientRect();if(rotation%180===90&&rect.width&&rect.height){const scale=Math.min(rect.height/rect.width,rect.width/rect.height);v.style.transform='rotate('+rotation+'deg) scale('+scale+')';}else v.style.transform='rotate('+rotation+'deg)';};
+// V2.2 presentation layout: measure actual incoming frame dimensions on every resize.
+let displayMode='contain', lastOrientation='', layoutFrame=0, controlTimer=0, fallbackFull=false, exitingFull=false;
+function computeVideoLayout(sourceW,sourceH,boxW,boxH,degrees,mode='contain'){
+  if(![sourceW,sourceH,boxW,boxH].every(x=>Number.isFinite(x)&&x>0))return null;
+  const sideways=((degrees%180)+180)%180===90;
+  const rotatedW=sideways?sourceH:sourceW,rotatedH=sideways?sourceW:sourceH;
+  const scale=(mode==='cover'?Math.max:Math.min)(boxW/rotatedW,boxH/rotatedH);
+  return {width:sourceW*scale,height:sourceH*scale};
+}
+function videoOrientation(w,h){return w===h?'square':w>h?'landscape':'portrait';}
+function scheduleVideoLayout(){
+  cancelAnimationFrame(layoutFrame);layoutFrame=requestAnimationFrame(layoutVideo);
+}
+function layoutVideo(){
+  const d=$('display'),v=$('remoteVideo'),w=v.videoWidth,h=v.videoHeight;
+  if(w>0&&h>0){
+    const current=videoOrientation(w,h);
+    // The browser may already deliver the new orientation. Remove a previous manual correction
+    // when the actual source changes between landscape and portrait, to avoid double rotation.
+    if(lastOrientation&&current!==lastOrientation&&current!=='square'&&lastOrientation!=='square')rotation=0;
+    lastOrientation=current;
+  }
+  const layout=computeVideoLayout(w,h,d.clientWidth,d.clientHeight,rotation,displayMode);
+  if(layout){
+    v.style.width=layout.width+'px';v.style.height=layout.height+'px';
+    v.style.transform='translate(-50%, -50%) rotate('+rotation+'deg)';
+    const sideways=rotation%180===90,shownW=sideways?h:w,shownH=sideways?w:h;
+    $('nxFrameInfo').textContent=(shownW>=shownH?'橫向':'直向')+' '+w+' × '+h+'｜'+(displayMode==='cover'?'滿版顯示（可能裁切）':'完整顯示（不裁切）')+(rotation?'｜旋轉 '+rotation+'°':'');
+  }else{
+    v.style.removeProperty('width');v.style.removeProperty('height');
+    v.style.transform='translate(-50%, -50%)';
+    $('nxFrameInfo').textContent='等待影像尺寸；收到畫面後將自動調整比例。';
+  }
+}
+function currentFullscreen(){return document.fullscreenElement||document.webkitFullscreenElement||null;}
+function presentationActive(){return currentFullscreen()===$('display')||fallbackFull;}
+function updateFullscreenState(){
+  const active=presentationActive(),d=$('display');
+  d.classList.toggle('nx-presenting',active);d.classList.toggle('nx-fallback',fallbackFull);
+  document.body.classList.toggle('nx-page-fullscreen',fallbackFull);
+  $('fullscreenBtn').textContent=active?'退出全螢幕':'全螢幕';
+  $('nxFullControls').hidden=!active;
+  if(active)revealPresentationControls();else{clearTimeout(controlTimer);d.classList.remove('nx-controls-visible');}
+  scheduleVideoLayout();
+  // A second pass covers fullscreen animation and browser viewport updates.
+  setTimeout(scheduleVideoLayout,150);
+}
+function revealPresentationControls(){
+  if(!presentationActive())return;
+  $('display').classList.add('nx-controls-visible');clearTimeout(controlTimer);
+  controlTimer=setTimeout(()=>$('display').classList.remove('nx-controls-visible'),3000);
+}
+async function leavePresentation(){
+  if(exitingFull)return;
+  if(fallbackFull){fallbackFull=false;updateFullscreenState();}
+  if(currentFullscreen()===$('display')){
+    exitingFull=true;
+    try{
+      const exit=document.exitFullscreen||document.webkitExitFullscreen;
+      if(exit)await exit.call(document);
+    }catch(e){status('pageStatus','無法自動退出全螢幕，請按 Esc。','warn');}
+    finally{exitingFull=false;updateFullscreenState();}
+  }
+}
+async function fullPresentation(){
+  if(presentationActive()){await leavePresentation();return;}
+  const d=$('display'),request=d.requestFullscreen||d.webkitRequestFullscreen;
+  if(request){
+    try{
+      await request.call(d);
+      if(currentFullscreen()===d){updateFullscreenState();return;}
+      // Older WebKit reports fullscreen asynchronously.
+      await new Promise(r=>setTimeout(r,350));
+      if(currentFullscreen()===d){updateFullscreenState();return;}
+    }catch{}
+  }
+  // If the browser disallows the native Fullscreen API, expand to the page viewport.
+  fallbackFull=true;updateFullscreenState();
+  status('pageStatus','瀏覽器未提供原生全螢幕，已改用頁面滿版模式；按 Esc 或畫面內「退出」返回。','warn');
+}
+function toggleDisplayMode(){
+  displayMode=displayMode==='contain'?'cover':'contain';
+  const label=displayMode==='contain'?'滿版顯示':'完整顯示';
+  $('nxFitBtn').textContent=label;$('nxFitFullBtn').textContent=label;
+  scheduleVideoLayout();revealPresentationControls();
+}
+function rotateVideo(){
+  rotation=(rotation+90)%360;scheduleVideoLayout();revealPresentationControls();
+}
+function resetVideoRotation(){
+  rotation=0;scheduleVideoLayout();revealPresentationControls();
+}
+function resetIncomingFrame(){
+  rotation=0;lastOrientation='';scheduleVideoLayout();
+}
+function installPresentation(){
+  const d=$('display'),v=$('remoteVideo'),actions=$('fullscreenBtn').parentElement;
+  const style=document.createElement('style');style.id='nx-v22-presentation-css';
+  style.textContent=`
+  #display{background:#000;}
+  #display #remoteVideo{position:absolute;inset:auto;left:50%;top:50%;width:100%;height:100%;max-width:none;max-height:none;object-fit:contain;background:#000;transform:translate(-50%,-50%);transform-origin:50% 50%;transition:none;}
+  #display.nx-presenting{display:block!important;width:100vw!important;height:100vh!important;height:100dvh!important;max-width:none!important;max-height:none!important;min-height:0!important;aspect-ratio:auto!important;border-radius:0!important;margin:0!important;background:#000;}
+  #display.nx-fallback{position:fixed!important;inset:0!important;z-index:2147483646!important;}
+  #display:fullscreen{background:#000;width:100%!important;height:100%!important;aspect-ratio:auto!important;border-radius:0!important;min-height:0!important;}
+  body.nx-page-fullscreen{overflow:hidden!important;}
+  .nx-full-controls{position:absolute;bottom:max(18px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:10;display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px;max-width:calc(100% - 24px);width:max-content;padding:9px;background:#122432ed;border:1px solid #ffffff55;border-radius:12px;opacity:0;pointer-events:none;transition:opacity .16s;}
+  #display.nx-controls-visible .nx-full-controls,.nx-full-controls:focus-within{opacity:1;pointer-events:auto;}
+  .nx-full-controls button{font-size:14px;padding:8px 12px;min-height:42px;}
+  #nxFrameInfo{font-size:13px;color:#a9c9cb;margin:8px 0 6px;}
+  @media(prefers-reduced-motion:reduce){.nx-full-controls{transition:none;}}
+  @media(max-width:500px){.nx-full-controls button{font-size:12px;min-height:38px;padding:6px 9px;}}
+  `;
+  document.head.append(style);
+  function control(id,text,handler,kind='secondary'){
+    const b=button(text,e=>{handler();if(e?.detail>0)b.blur();},kind);
+    b.id=id;return b;
+  }
+  const fit=control('nxFitBtn','滿版顯示',toggleDisplayMode);
+  const reset=control('nxResetBtn','回正',resetVideoRotation);
+  actions.insertBefore(fit,$('rotateBtn'));actions.insertBefore(reset,$('playBtn'));
+  const info=document.createElement('p');info.id='nxFrameInfo';info.className='hint';info.textContent='等待影像尺寸；收到畫面後將自動調整比例。';actions.after(info);
+  const fullControls=document.createElement('div');fullControls.id='nxFullControls';fullControls.className='nx-full-controls';fullControls.hidden=true;
+  fullControls.setAttribute('aria-label','全螢幕投影控制');
+  fullControls.append(control('nxFitFullBtn','滿版顯示',toggleDisplayMode),control('nxRotateFullBtn','旋轉',rotateVideo),control('nxResetFullBtn','回正',resetVideoRotation),control('nxExitFullBtn','退出全螢幕',()=>{leavePresentation();},'primary'));
+  d.append(fullControls);
+  $('fullscreenBtn').onclick=fullPresentation;
+  $('rotateBtn').onclick=rotateVideo;
+  for(const event of ['loadedmetadata','resize','loadeddata','playing'])v.addEventListener(event,scheduleVideoLayout);
+  if(typeof ResizeObserver==='function')new ResizeObserver(scheduleVideoLayout).observe(d);
+  window.addEventListener('resize',scheduleVideoLayout);
+  window.visualViewport?.addEventListener('resize',scheduleVideoLayout);
+  window.addEventListener('orientationchange',scheduleVideoLayout);
+  document.addEventListener('fullscreenchange',updateFullscreenState);
+  document.addEventListener('webkitfullscreenchange',updateFullscreenState);
+  d.addEventListener('pointermove',revealPresentationControls);
+  d.addEventListener('pointerdown',revealPresentationControls);
+  document.addEventListener('keydown',e=>{
+    if(!presentationActive())return;
+    if(e.key==='Escape'&&fallbackFull){e.preventDefault();leavePresentation();}
+    else revealPresentationControls();
+  });
+}
+// End presentation layout enhancement.
+
+installPresentation();
 $('playBtn').onclick=()=>{$('remoteVideo').play().then(()=>show('playBtn',false)).catch(e=>status('pageStatus',friendly(e),'warn'));};
 setInterval(()=>{
   if(!meta)return;
